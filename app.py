@@ -1,37 +1,44 @@
 import os
 import sqlite3
+import subprocess
 import hashlib
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from passlib.context import CryptContext
 
+import utils.transport
+import utils.session
 app = FastAPI()
 
-# Vulnerabilidad 4: Llave o secreto hardcodeado en el código fuente
-API_SECRET_KEY = "AKIAIOSFODNN7EXAMPLE"
+# CORREGIDO (Vulnerabilidad 4): Secreto cargado desde variables de entorno
+API_SECRET_KEY = os.getenv("API_SECRET_KEY", "default-secret-key")
 
-# Vulnerabilidad 1: Conexión a base de datos usando concatenación directa (Riesgo de Inyección SQL)
+# Configuración segura para hash de contraseñas usando bcrypt
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+# CORREGIDO (Vulnerabilidad 1): Consulta parametrizada para evitar Inyección SQL
 @app.get("/buscar")
 def buscar_usuario(nombre_usuario: str):
     conexion = sqlite3.connect('usuarios.db')
     cursor = conexion.cursor()
     
-    # MAL: Inyección SQL directa
-    query = "SELECT * FROM usuarios WHERE username = '" + nombre_usuario + "'"
-    cursor.execute(query)
+    query = "SELECT * FROM usuarios WHERE username = ?"
+    cursor.execute(query, (nombre_usuario,))
     resultado = cursor.fetchall()
     conexion.close()
     return {"resultado": resultado}
 
-# Vulnerabilidad 2: Ejecución de comandos del sistema con entrada de usuario sin sanitizar
+# CORREGIDO (Vulnerabilidad 2): Uso de subprocess con lista de argumentos para evitar Command Injection
 @app.get("/ping")
 def ping_sistema(ip: str = "127.0.0.1"):
-    # MAL: Vulnerable a Command Injection
-    resultado = os.popen('ping -c 1 ' + ip).read()
+    # Validación básica opcional de formato IP o uso seguro de subprocess
+    try:
+        resultado = subprocess.check_output(["ping", "-c", "1", ip], universal_newlines=True)
+    except subprocess.CalledProcessError:
+        resultado = "Error al ejecutar el comando ping."
     return {"resultado": resultado}
 
-# Vulnerabilidad 3: Uso de criptografía débil (MD5)
-# Vulnerabilidad 3: Uso de criptografía débil (MD5)
+# CORREGIDO (Vulnerabilidad 3): Uso de un algoritmo robusto (bcrypt) en lugar de MD5
 @app.get("/encriptar")
 def encriptar_password(password: str):
-    # MAL: MD5 está obsoleto y no es seguro para manejo de contraseñas
-    hash_md5 = hashlib.md5(password.encode(), usedforsecurity=False).hexdigest()
-    return {"hash": hash_md5}
+    hash_seguro = pwd_context.hash(password)
+    return {"hash": hash_seguro}
